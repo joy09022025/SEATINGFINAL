@@ -1,0 +1,217 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Seating Arrangement Generator</title>
+<style>
+  body { font-family: Arial, sans-serif; margin: 20px; background: #f7f7f7; }
+  h1 { text-align: center; color: #333; }
+  .upload-section, .controls, .grid-container { margin: 20px 0; text-align: center; }
+  table { border-collapse: collapse; margin: 10px auto; background: #fff; }
+  th, td { border: 1px solid #aaa; padding: 6px 10px; text-align: center; font-size: 14px; }
+  th { background: #eee; }
+  td span.small { font-size: 12px; color: #555; }
+  .hall-block { border: 2px solid #333; border-radius: 8px; margin: 25px auto; padding: 10px; background: #fafafa; width: fit-content; }
+  button { padding: 8px 16px; margin: 5px; border: none; border-radius: 5px; background: #007BFF; color: #fff; cursor: pointer; }
+  button:hover { background: #0056b3; }
+  input[type="file"], input[type="number"] { margin: 5px; padding: 6px; }
+  .hidden { display: none; }
+  #completedContainer { margin-top: 40px; }
+  @media print { button, input, #uploadSection, #controls, #statusLine { display: none; } body { background: #fff; } }
+</style>
+</head>
+<body>
+<h1>Seating Arrangement Generator</h1>
+
+<div id="uploadSection" class="upload-section">
+  <input type="file" id="fileInput" accept=".csv,.xlsx">
+  <button id="uploadBtn">Upload & Convert</button>
+</div>
+
+<div id="controls" class="controls hidden">
+  <label>No. of Halls: <input type="number" id="hallCount" min="1" value="1"></label>
+  <button id="createHallsBtn">Create Halls</button>
+  <br>
+  <div id="hallInputs"></div>
+  <button id="generateBtn">Generate Seating</button>
+  <button id="exportBtn">Export CSV</button>
+  <button id="printBtn">Print</button>
+</div>
+
+<p id="statusLine" style="text-align:center;color:#007BFF;display:none;"></p>
+
+<div id="currentGridContainer" class="grid-container"></div>
+<div id="completedContainer"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+let students = [], remaining = [], completedGrids = [];
+let currentHallNo = 1;
+const COLUMN_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+
+document.getElementById('uploadBtn').addEventListener('click', handleUpload);
+
+function handleUpload() {
+  const file = document.getElementById('fileInput').files[0];
+  if (!file) return alert('Please select a file first!');
+  const reader = new FileReader();
+  reader.onload = e => {
+    const data = new Uint8Array(e.target.result);
+    const workbook = XLSX.read(data, { type: 'array' });
+    const sheet = workbook.Sheets[workbook.SheetNames[0]];
+    students = XLSX.utils.sheet_to_json(sheet);
+    if (!students.length) return alert('No data found in file.');
+    remaining = [...students];
+    document.getElementById('controls').classList.remove('hidden');
+    alert('File uploaded successfully!');
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+document.getElementById('createHallsBtn').addEventListener('click', () => {
+  const hallCount = +document.getElementById('hallCount').value;
+  const hallInputs = document.getElementById('hallInputs');
+  hallInputs.innerHTML = '';
+  for (let i = 1; i <= hallCount; i++) {
+    hallInputs.innerHTML += `
+      <div>Hall ${i}: Rows <input type="number" id="rows${i}" value="5" min="1">
+      Cols <input type="number" id="cols${i}" value="8" min="1"></div>`;
+  }
+});
+
+document.getElementById('generateBtn').addEventListener('click', () => {
+  if (!remaining.length) return alert('No students remaining.');
+  const hallCount = +document.getElementById('hallCount').value;
+  const container = document.getElementById('currentGridContainer');
+  container.innerHTML = '';
+  completedGrids = [];
+  currentHallNo = 1;
+  for (let i = 1; i <= hallCount; i++) {
+    generateGridForCurrentHall(i);
+  }
+  updateStatus('');
+  alert('Seating generated successfully!');
+});
+
+function generateGridForCurrentHall(hallNo) {
+  const rows = +document.getElementById(`rows${hallNo}`).value;
+  const cols = +document.getElementById(`cols${hallNo}`).value;
+  const totalSeats = rows * cols;
+  const hallStudents = remaining.splice(0, totalSeats);
+  const gridCells = [];
+
+  const yearsAll = [...new Set(students.map(s => s.Year))];
+  const deptAll = [...new Set(students.map(s => s.Department))];
+  let colYear = [], colDept = [];
+
+  // Assign alternating year and department columns
+  for (let i = 0; i < cols; i++) {
+    colYear.push(yearsAll[i % yearsAll.length]);
+    colDept.push(deptAll[i % deptAll.length]);
+  }
+
+  // ✅ Rule 1: No two adjacent columns have same year
+  for (let i = 0; i < cols - 1; i++) {
+    if (colYear[i] === colYear[i + 1]) {
+      const nextDiffYear = yearsAll.find(y => y !== colYear[i]);
+      if (nextDiffYear) colYear[i + 1] = nextDiffYear;
+    }
+  }
+
+  // ✅ Rule 2: No two adjacent columns have same department
+  for (let i = 0; i < cols - 1; i++) {
+    if (colDept[i] === colDept[i + 1]) {
+      const nextDiffDept = deptAll.find(d => d !== colDept[i]);
+      if (nextDiffDept) colDept[i + 1] = nextDiffDept;
+    }
+  }
+
+  // Fill grid based on both year & department pattern
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const year = colYear[c];
+      const dept = colDept[c];
+      let idx = hallStudents.findIndex(s => s.Year === year && s.Department === dept);
+      if (idx === -1) idx = hallStudents.findIndex(s => s.Year === year);
+      if (idx === -1) idx = hallStudents.findIndex(s => s.Department === dept);
+      if (idx === -1) idx = 0;
+      gridCells.push(hallStudents.splice(idx, 1)[0] || null);
+    }
+  }
+
+  completedGrids.push({ hall: hallNo, gridSpec: `Hall-${hallNo}`, cols, rows, gridCells });
+  renderGrid(hallNo, cols, rows, gridCells, colYear, colDept);
+}
+
+function renderGrid(hallNo, cols, rows, gridCells, colYear, colDept) {
+  const wrapper = document.createElement('div');
+  wrapper.className = 'hall-block';
+  const hallTitle = document.createElement('h2');
+  hallTitle.textContent = `Hall ${hallNo}`;
+  wrapper.appendChild(hallTitle);
+  const table = document.createElement('table');
+  let thead = '<tr>';
+  for (let c = 0; c < cols; c++) {
+    thead += `<th>Col ${COLUMN_LETTERS[c]}<br>(${colDept[c]} • Yr ${colYear[c]})</th>`;
+  }
+  thead += '</tr>';
+  table.innerHTML = thead;
+  let tbody = '';
+  for (let r = 0; r < rows; r++) {
+    tbody += '<tr>';
+    for (let c = 0; c < cols; c++) {
+      const pos = c + r * cols;
+      const seat = COLUMN_LETTERS[c] + (r + 1);
+      const stu = gridCells[pos];
+      tbody += `<td><strong>${seat}</strong><br>${
+        stu ? escapeHtml(stu['Student Name']) +
+        '<br><span class="small">' + escapeHtml(stu.Department) + ' • Yr ' + escapeHtml(stu.Year) + '</span><br><span class="small">Reg: ' + escapeHtml(stu['Registration Number']) + '</span>'
+        : '<span class="small">EMPTY</span>'
+      }</td>`;
+    }
+    tbody += '</tr>';
+  }
+  table.innerHTML += tbody;
+  wrapper.appendChild(table);
+  document.getElementById('completedContainer').appendChild(wrapper);
+}
+
+function escapeHtml(str) {
+  return str ? str.toString().replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[m])) : '';
+}
+
+function updateStatus(message) {
+  const status = document.getElementById('statusLine');
+  status.style.display = 'block';
+  status.innerText = message || 'Seating Generated';
+}
+
+document.getElementById('exportBtn').addEventListener('click', () => {
+  if (!completedGrids.length) { alert('No seating data to export!'); return; }
+  let csv = [];
+  completedGrids.forEach(g => {
+    csv.push(`Hall ${g.hall} - ${g.cols}x${g.rows}`);
+    csv.push('Seat,RegistrationNumber,StudentName,Department,Year');
+    for (let r = 0; r < g.rows; r++) {
+      for (let c = 0; c < g.cols; c++) {
+        const pos = c + r * g.cols;
+        const stu = g.gridCells[pos];
+        const seat = COLUMN_LETTERS[c] + (r + 1);
+        if (stu) csv.push(`${seat},"${stu['Registration Number']}","${stu['Student Name']}","${stu.Department}",${stu.Year}`);
+        else csv.push(`${seat},,,,`);
+      }
+    }
+    csv.push('');
+  });
+  const blob = new Blob([csv.join('\n')], { type: 'text/csv' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'seating_arrangements.csv';
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+});
+
+document.getElementById('printBtn').addEventListener('click', () => { window.print(); });
+</script>
+</body>
+</html>
